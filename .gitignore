@@ -1,0 +1,14 @@
+# private planning
+INFERENCE_ENGINE_BRIEF.md
+
+# Python / uv
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# model weights and results
+*.safetensors
+*.bin
+.cache/
