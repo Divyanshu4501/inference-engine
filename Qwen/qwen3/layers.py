@@ -29,3 +29,29 @@ class MLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.down_proj(F.silu(self.gate_proj(x)) * self.up_proj(x))
+    
+class RotaryEmbedding(nn.Module):
+    def __init__(self, cfg: Qwen3Config):
+        super().__init__()
+        dim = cfg.head_dim
+        inv_freq = 1.0 / (cfg.rope_theta ** (torch.arange(0, dim, 2, dtype=torch.float) / dim))
+        self.register_buffer("inv_freq", inv_freq, persistent=False)
+
+    def forward(self, positions: torch.Tensor, dtype: torch.dtype):
+        # positions: [batch, seq] integer token positions, e.g. [[0,1,2,3]] or [[57]] during decode
+        freqs = positions[..., None].float() * self.inv_freq       # [batch, seq, 64]
+        emb = torch.cat((freqs, freqs), dim=-1)                     # [batch, seq, 128]
+        return emb.cos().to(dtype), emb.sin().to(dtype)
+
+
+def rotate_half(x: torch.Tensor) -> torch.Tensor:
+    x1 = x[..., : x.shape[-1] // 2]
+    x2 = x[..., x.shape[-1] // 2 :]
+    return torch.cat((-x2, x1), dim=-1)
+
+
+def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    # x: [batch, heads, seq, head_dim];  cos/sin: [batch, seq, head_dim]
+    cos = cos.unsqueeze(1)   # -> [batch, 1, seq, head_dim], broadcasts over heads
+    sin = sin.unsqueeze(1)
+    return (x * cos) + (rotate_half(x) * sin)
